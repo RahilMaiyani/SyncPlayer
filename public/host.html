@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SyncPlayer Host</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="topbar">
+        <div class="brand">SyncPlayer <span class="muted">Host</span></div>
+        <div class="pill mono" id="pillSession">Session: …</div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Control center</h2>
+          <div class="row">
+            <button id="btnEnableAudio" class="primary">Enable Audio (host preview)</button>
+            <span class="badge" id="wsBadge"><span class="dot warn" id="wsDot"></span><span id="wsText">Connecting…</span></span>
+          </div>
+
+          <div class="row">
+            <input id="fileAudio" type="file" accept="audio/*" />
+            <button id="btnUpload" class="primary">Upload</button>
+            <span class="muted" id="uploadText"></span>
+          </div>
+
+          <div class="row">
+            <button id="btnPlay" class="good" disabled>Play (scheduled)</button>
+            <button id="btnPause" class="warn" disabled>Pause (scheduled)</button>
+            <button id="btnRestart" class="bad" disabled>Restart (scheduled)</button>
+            <button id="btnResync" disabled>Resync clients</button>
+          </div>
+
+          <div class="row">
+            <div class="kvs" style="width: 100%">
+              <div class="k">Join URL</div>
+              <div class="mono" id="joinUrl">…</div>
+
+              <div class="k">Audio</div>
+              <div class="mono" id="audioInfo">None</div>
+
+              <div class="k">Schedule lead time</div>
+              <div class="mono" id="leadTime">3000 ms</div>
+            </div>
+          </div>
+
+          <div class="statusline" id="hostNote">
+            Playback commands are timestamp-based. Clients will start/stop at the same <span class="mono">server time</span>.
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Join</h2>
+          <div class="row" style="align-items: flex-start;">
+            <img class="qr" id="qrImg" alt="QR Code" />
+            <div style="flex: 1">
+              <div class="muted">Scan this QR on phones/laptops on the same Wi‑Fi.</div>
+              <div class="row" style="margin-top: 10px;">
+                <button id="btnCopy" class="primary">Copy join link</button>
+              </div>
+              <div class="statusline muted">Tip: if clients can’t connect, make sure Windows Firewall allows inbound TCP on port <span class="mono">3000</span>.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top: 14px;">
+        <h2>Connected devices</h2>
+        <table class="devices">
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>Offset (ms)</th>
+              <th>RTT (ms)</th>
+              <th>Jitter (ms)</th>
+              <th>State</th>
+              <th>Position (s)</th>
+              <th>Drift (s)</th>
+              <th>Last update</th>
+            </tr>
+          </thead>
+          <tbody id="devicesBody">
+            <tr><td colspan="8" class="muted">No clients connected yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <script type="module" src="/host.js"></script>
+  </body>
+</html>
+

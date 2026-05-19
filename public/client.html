@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SyncPlayer Client</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="topbar">
+        <div class="brand">SyncPlayer <span class="muted">Client</span></div>
+        <div class="pill mono" id="pillDevice">Device: …</div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Now playing</h2>
+          <div class="row" style="justify-content: space-between; width:100%">
+            <div class="row">
+              <span class="badge"><span class="dot warn" id="wsDot"></span><span id="wsText">Connecting…</span></span>
+              <span class="badge"><span class="dot warn" id="audioDot"></span><span id="audioText">Loading…</span></span>
+            </div>
+            <button id="btnEnableAudio" class="primary">Enable Audio</button>
+          </div>
+
+          <div class="row" style="margin-top: 8px;">
+            <div style="width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(255,255,255,0.03);">
+              <div class="mono" id="trackName" style="font-size: 14px;">—</div>
+              <div class="muted" style="font-size: 12px; margin-top: 4px;" id="playText">Idle</div>
+              <div style="height: 10px;"></div>
+              <div style="height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow:hidden;">
+                <div id="progressBar" style="height:8px; width:0%; background: rgba(106,167,255,0.55);"></div>
+              </div>
+              <div class="row" style="justify-content: space-between; margin-top: 6px;">
+                <div class="mono muted" id="posText">0:00</div>
+                <div class="mono muted" id="durText">—:—</div>
+              </div>
+            </div>
+          </div>
+
+          <details style="margin-top: 10px;">
+            <summary class="muted">Details (sync + diagnostics)</summary>
+            <div class="row" style="margin-top: 10px;">
+              <div class="kvs" style="width: 100%">
+                <div class="k">Device name</div>
+                <div class="row" style="justify-content: space-between; gap: 10px;">
+                  <div class="mono" id="deviceNameText">—</div>
+                  <button id="btnRename" class="primary" style="padding:8px 10px;">Rename</button>
+                </div>
+
+                <div class="k">Session</div>
+                <div class="mono" id="sessionText">…</div>
+
+                <div class="k">Clock offset (ms)</div>
+                <div class="mono" id="offsetText">…</div>
+
+                <div class="k">RTT / jitter (ms)</div>
+                <div class="mono" id="rttText">…</div>
+
+                <div class="k">Wake lock</div>
+                <div class="mono" id="wakeText">—</div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="card">
+          <h2>Now playing (local)</h2>
+          <div class="row">
+            <button id="btnLocalRestart" class="bad" disabled>Restart local (debug)</button>
+          </div>
+          <div class="statusline muted">
+            The host controls real playback. This debug button helps verify decoding on a single device.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/client.js"></script>
+  </body>
+</html>
+
