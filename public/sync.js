@@ -18,6 +18,10 @@
  * We take multiple samples and prefer the lowest RTT samples to reduce jitter bias.
  */
 
+function highResNow() {
+  return performance.timeOrigin + performance.now();
+}
+
 export class ClockSync {
   constructor({ sendPing, sampleWindow = 12 } = {}) {
     this._sendPing = sendPing;
@@ -33,7 +37,11 @@ export class ClockSync {
   }
 
   nowServerMs() {
-    return Date.now() + this.offsetMs;
+    return highResNow() + this.offsetMs;
+  }
+
+  localPerformanceTimeForServerMs(serverTimeMs) {
+    return serverTimeMs - this.offsetMs - performance.timeOrigin;
   }
 
   /**
@@ -50,15 +58,17 @@ export class ClockSync {
 
   pingOnce() {
     const seq = this._seq++;
-    const t0 = Date.now();
+    const t0 = highResNow();
     this._pending.set(seq, t0);
+    if (this._pending.size > 64) this._pending.delete(this._pending.keys().next().value);
     this._sendPing({ type: "sync:ping", seq, t0 });
   }
 
   onPong({ seq, t0, t1, t2 }) {
-    const t3 = Date.now();
-    const t0Local = this._pending.get(seq) ?? t0;
+    const t3 = highResNow();
+    const t0Local = this._pending.get(seq);
     this._pending.delete(seq);
+    if (!Number.isFinite(t0Local)) return;
 
     // NTP-style estimates
     const rttMs = (t3 - t0Local) - (Number(t2) - Number(t1));
@@ -70,17 +80,18 @@ export class ClockSync {
     if (this._samples.length > this._sampleWindow) this._samples.shift();
 
     // Prefer low-RTT samples (less queueing/jitter bias). Take best 50%.
-    const sorted = [...this._samples].sort((a, b) => a.rttMs - b.rttMs);
-    const take = Math.max(3, Math.floor(sorted.length / 2));
-    const best = sorted.slice(0, take);
+    const sortedRtt = [...this._samples].sort((a, b) => a.rttMs - b.rttMs);
+    const take = Math.max(3, Math.floor(sortedRtt.length / 2));
+    const best = sortedRtt.slice(0, take);
 
-    const avgOffset = best.reduce((s, x) => s + x.offsetMs, 0) / best.length;
+    const sortedOffsets = [...best].sort((a, b) => a.offsetMs - b.offsetMs);
+    const medianOffset = sortedOffsets[Math.floor(sortedOffsets.length / 2)].offsetMs;
     const avgRtt = best.reduce((s, x) => s + x.rttMs, 0) / best.length;
-    const jitter = best.reduce((s, x) => s + Math.abs(x.offsetMs - avgOffset), 0) / best.length;
+    const jitter = best.reduce((s, x) => s + Math.abs(x.offsetMs - medianOffset), 0) / best.length;
 
     // Smooth offset a bit to avoid abrupt jumps; keep it responsive.
-    const alpha = 0.25;
-    this.offsetMs = this.offsetMs === 0 ? avgOffset : this.offsetMs * (1 - alpha) + avgOffset * alpha;
+    const alpha = 0.20;
+    this.offsetMs = this.offsetMs === 0 ? medianOffset : this.offsetMs * (1 - alpha) + medianOffset * alpha;
     this.rttMs = avgRtt;
     this.jitterMs = jitter;
   }

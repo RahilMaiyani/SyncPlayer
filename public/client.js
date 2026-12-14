@@ -35,6 +35,10 @@ const el = {
   posText: $("posText"),
   durText: $("durText"),
   wakeText: $("wakeText"),
+  btnDelayMinus: $("btnDelayMinus"),
+  btnDelayPlus: $("btnDelayPlus"),
+  manualDelayText: $("manualDelayText"),
+  outputDevice: $("outputDevice"),
 };
 
 const LEAD_TIME_MS = 3000;
@@ -49,6 +53,36 @@ function parseSessionIdFromUrl() {
   const parts = location.pathname.split("/").filter(Boolean);
   if (parts[0] === "join" && parts[1]) return parts[1];
   return null;
+}
+
+let metronomeTimer = null;
+let nextMetronomeBeatMs = 0;
+
+function handleMetronome(active, atServerTimeMs) {
+  if (active) {
+    if (metronomeTimer) return;
+    engine.stopNow();
+    el.trackName.textContent = "Calibration Test (Metronome)";
+    
+    // Start beats on exactly 1000ms boundaries of the server clock
+    nextMetronomeBeatMs = Math.ceil((atServerTimeMs || clock.nowServerMs() + 500) / 1000) * 1000;
+    
+    metronomeTimer = setInterval(() => {
+      const nowServer = clock.nowServerMs();
+      while (nextMetronomeBeatMs < nowServer + 2000) {
+        engine.scheduleClickAt(nextMetronomeBeatMs);
+        nextMetronomeBeatMs += 1000;
+      }
+    }, 500);
+  } else {
+    if (metronomeTimer) clearInterval(metronomeTimer);
+    metronomeTimer = null;
+    el.trackName.textContent = currentAudio ? (currentAudio.originalName || "Unknown track") : "—";
+    if (el.syncStatusDot) {
+      el.syncStatusDot.style.background = "transparent";
+      el.syncStatusDot.style.boxShadow = "none";
+    }
+  }
 }
 
 function fmt(x, digits = 0) {
@@ -79,6 +113,18 @@ const clock = new ClockSync({
 });
 
 const engine = new AudioEngine({ clock });
+let manualDelayMs = Number(localStorage.getItem("syncplayer:manualDelay")) || 0;
+let channelMode = localStorage.getItem("syncplayer:channelMode") || "center";
+if (el.manualDelayText) el.manualDelayText.textContent = manualDelayMs;
+engine.setManualDelayMs?.(manualDelayMs);
+engine.setChannelMode(channelMode);
+
+function setLocalDelay(ms) {
+  manualDelayMs = ms;
+  localStorage.setItem("syncplayer:manualDelay", ms);
+  engine.setManualDelayMs?.(manualDelayMs);
+  if (el.manualDelayText) el.manualDelayText.textContent = manualDelayMs;
+}
 
 let ws = null;
 let currentAudio = null;
@@ -87,6 +133,67 @@ let pendingPlaybackCmd = null;
 let playbackState = null;
 let wakeLock = null;
 let downloadInfo = { phase: "idle", receivedBytes: 0, totalBytes: 0, percent: 0 };
+
+let progressRafId = null;
+
+function updateProgressUI() {
+  const positionSec = engine.isReady ? engine.actualPositionSec() : 0;
+  const dur = engine.buffer?.duration;
+  const pos = positionSec || 0;
+  if (Number.isFinite(dur) && dur > 0) {
+    if (el.durText.textContent !== formatTime(dur)) el.durText.textContent = formatTime(dur);
+    if (el.posText.textContent !== formatTime(pos)) el.posText.textContent = formatTime(pos);
+    const pct = clamp((pos / dur) * 100, 0, 100);
+    el.progressBar.style.width = `${pct}%`;
+    el.progressBar.style.opacity = "1";
+  } else if (downloadInfo.phase === "downloading") {
+    const pct = clamp(downloadInfo.percent * 100, 0, 100);
+    el.progressBar.style.width = `${pct}%`;
+    el.progressBar.style.opacity = "0.5";
+    if (el.durText.textContent !== "Downloading...") el.durText.textContent = "Downloading...";
+    if (el.posText.textContent !== "") el.posText.textContent = "";
+  } else if (downloadInfo.phase === "decoding") {
+    el.progressBar.style.width = `100%`;
+    el.progressBar.style.opacity = "0.5";
+    if (el.durText.textContent !== "Decoding...") el.durText.textContent = "Decoding...";
+    if (el.posText.textContent !== "") el.posText.textContent = "";
+  } else {
+    if (el.durText.textContent !== "—:—") el.durText.textContent = "—:—";
+    if (el.posText.textContent !== "0:00") el.posText.textContent = "0:00";
+    el.progressBar.style.width = "0%";
+    el.progressBar.style.opacity = "1";
+  }
+
+  // Metronome visual sync
+  if (typeof metronomeTimer !== "undefined" && metronomeTimer && el.syncStatusDot) {
+    const nowServer = clock.nowServerMs();
+    const shiftedTime = nowServer - manualDelayMs;
+    const mod = shiftedTime % 1000;
+    if (mod < 80 || mod > 920) {
+      el.syncStatusDot.style.background = "var(--accent-color)";
+      el.syncStatusDot.style.boxShadow = "0 0 10px var(--accent-color)";
+    } else {
+      el.syncStatusDot.style.background = "transparent";
+      el.syncStatusDot.style.boxShadow = "none";
+    }
+  }
+
+  // Jitter Quality Indicator
+  if (el.syncStatusText) {
+    if (clock.jitterMs > 40) {
+      el.syncStatusText.textContent = "Unstable";
+      el.syncStatusText.style.color = "var(--warn-color)";
+    } else if (clock.jitterMs > 0) {
+      el.syncStatusText.textContent = "Excellent";
+      el.syncStatusText.style.color = "var(--good-color)";
+    }
+  }
+  progressRafId = requestAnimationFrame(updateProgressUI);
+}
+
+if (!progressRafId) {
+  progressRafId = requestAnimationFrame(updateProgressUI);
+}
 
 function setAudioStatus({ ok, text }) {
   el.audioText.textContent = text;
@@ -127,6 +234,7 @@ async function fetchAndDecodeAudio(audio) {
   downloadInfo = { phase: "downloading", receivedBytes: 0, totalBytes: 0, percent: 0 };
 
   const res = await fetch(audio.url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Audio download failed (${res.status}).`);
   const total = Number(res.headers.get("Content-Length") || 0);
   downloadInfo.totalBytes = Number.isFinite(total) ? total : 0;
 
@@ -137,14 +245,16 @@ async function fetchAndDecodeAudio(audio) {
     await engine.loadArrayBuffer(ab);
   } else {
     const reader = res.body.getReader();
-    const chunks = [];
+    const buffer = downloadInfo.totalBytes ? new Uint8Array(downloadInfo.totalBytes) : null;
+    const chunks = buffer ? null : [];
     let received = 0;
 
     while (true) {
       // eslint-disable-next-line no-await-in-loop
       const { done, value } = await reader.read();
       if (done) break;
-      chunks.push(value);
+      if (buffer) buffer.set(value, received);
+      else chunks.push(value);
       received += value.byteLength;
       downloadInfo.receivedBytes = received;
       downloadInfo.percent = downloadInfo.totalBytes ? received / downloadInfo.totalBytes : 0;
@@ -159,11 +269,13 @@ async function fetchAndDecodeAudio(audio) {
 
     downloadInfo.phase = "decoding";
     setAudioStatus({ ok: false, text: "Decoding…" });
-    const ab = new Uint8Array(received);
-    let off = 0;
-    for (const c of chunks) {
-      ab.set(c, off);
-      off += c.byteLength;
+    const ab = buffer || new Uint8Array(received);
+    if (!buffer) {
+      let off = 0;
+      for (const c of chunks) {
+        ab.set(c, off);
+        off += c.byteLength;
+      }
     }
     await engine.loadArrayBuffer(ab.buffer);
   }
@@ -225,24 +337,13 @@ function startTelemetry() {
       state: engine.isPlaying ? "playing" : engine.isReady ? "ready" : "idle",
       positionSec,
       driftSec,
+      manualDelayMs,
+      channelMode,
       download: downloadInfo,
       serverNowMs: serverNow,
     });
     el.offsetText.textContent = `${fmt(clock.offsetMs)} ms`;
     el.rttText.textContent = `${fmt(clock.rttMs)} / ${fmt(clock.jitterMs)}`;
-
-    // Player UI progress
-    const dur = engine.buffer?.duration;
-    const pos = positionSec || 0;
-    if (Number.isFinite(dur) && dur > 0) {
-      el.durText.textContent = formatTime(dur);
-      el.posText.textContent = formatTime(pos);
-      el.progressBar.style.width = `${Math.max(0, Math.min(100, (pos / dur) * 100))}%`;
-    } else {
-      el.durText.textContent = "—:—";
-      el.posText.textContent = formatTime(pos);
-      el.progressBar.style.width = "0%";
-    }
   }, 700);
 }
 
@@ -297,6 +398,13 @@ function connectWs() {
         }
         scheduleCommand(msg);
       }
+      if (msg.type === "playback:metronome") {
+        handleMetronome(msg.active, msg.atServerTimeMs);
+      }
+      if (msg.type === "client:adjust_delay") {
+        setLocalDelay(manualDelayMs + (Number(msg.delayMs) || 0));
+      }
+      if (msg.type === "client:channel_mode") setChannelMode(msg.channelMode);
     },
   });
   ws.start();
@@ -307,9 +415,41 @@ el.btnEnableAudio.addEventListener("click", async () => {
   await engine.ensureAudioContext();
   el.btnEnableAudio.textContent = "Audio Enabled";
   el.btnEnableAudio.disabled = true;
-  if (currentAudio && !engine.buffer) await fetchAndDecodeAudio(currentAudio);
+  if (currentAudio && !engine.isReady) await fetchAndDecodeAudio(currentAudio);
   await setWakeLock(true);
+  await refreshOutputDevices();
 });
+
+async function refreshOutputDevices() {
+  if (!navigator.mediaDevices?.enumerateDevices || !el.outputDevice) return;
+  const outputs = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "audiooutput");
+  const selected = el.outputDevice.value;
+  el.outputDevice.replaceChildren(new Option("System default output", "default"));
+  outputs.forEach((device, index) => {
+    if (device.deviceId && device.deviceId !== "default") el.outputDevice.add(new Option(device.label || `Output ${index + 1}`, device.deviceId));
+  });
+  if ([...el.outputDevice.options].some((option) => option.value === selected)) el.outputDevice.value = selected;
+}
+
+el.outputDevice?.addEventListener("change", async () => {
+  try {
+    const ok = await engine.setOutputDevice(el.outputDevice.value);
+    if (!ok) el.audioText.textContent = "Output selection unsupported by this browser";
+  } catch {
+    el.audioText.textContent = "Output change was denied";
+  }
+});
+function setChannelMode(mode) {
+  if (!["left", "center", "right"].includes(mode)) return;
+  channelMode = mode;
+  localStorage.setItem("syncplayer:channelMode", mode);
+  engine.setChannelMode(mode);
+  document.querySelectorAll("[data-channel]").forEach((choice) => choice.classList.toggle("active", choice.dataset.channel === mode));
+}
+setChannelMode(channelMode);
+document.querySelectorAll("[data-channel]").forEach((button) => button.addEventListener("click", () => {
+  setChannelMode(button.dataset.channel);
+}));
 
 el.btnRename?.addEventListener("click", () => {
   const current = localStorage.getItem("syncplayer:deviceName") || deviceName || "";
@@ -318,6 +458,14 @@ el.btnRename?.addEventListener("click", () => {
   localStorage.setItem("syncplayer:deviceName", next);
   localStorage.setItem("syncplayer:askedName", "1");
   location.reload();
+});
+
+el.btnDelayMinus?.addEventListener("click", () => {
+  setLocalDelay(manualDelayMs - 10);
+});
+
+el.btnDelayPlus?.addEventListener("click", () => {
+  setLocalDelay(manualDelayMs + 10);
 });
 
 el.btnLocalRestart.addEventListener("click", async () => {

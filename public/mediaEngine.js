@@ -33,11 +33,13 @@ export class MediaEngine {
 
     this._driftTimer = null;
     this._lastDriftSec = 0;
+    this._integralError = 0;
     this._rebuffering = false;
+    this._manualDelayMs = 0;
 
     // Buffering strategy (tuned for large FLAC over Wi‑Fi on phones)
-    this.startBufferSec = 8.0; // wait this much buffered before first play
-    this.rebufferSec = 4.0; // if we stall, wait this much then resume
+    this.startBufferSec = 2.0; // wait this much buffered before first play
+    this.rebufferSec = 1.0; // if we stall, wait this much then resume
 
     this.audio.addEventListener("canplay", () => {
       this._ready = true;
@@ -93,9 +95,14 @@ export class MediaEngine {
     }
   }
 
+  setManualDelayMs(delayMs) {
+    this._manualDelayMs = delayMs;
+  }
+
   expectedPositionSecAt(serverNowMs) {
     if (!this._startedAtServerMs) return this.audio.currentTime || 0;
-    return this._startOffsetSec + (serverNowMs - this._startedAtServerMs) / 1000;
+    const effectiveServerNowMs = serverNowMs - this._manualDelayMs;
+    return this._startOffsetSec + (effectiveServerNowMs - this._startedAtServerMs) / 1000;
   }
 
   actualPositionSec() {
@@ -207,27 +214,41 @@ export class MediaEngine {
       const serverNow = this.clock.nowServerMs();
       const expected = this.expectedPositionSecAt(serverNow);
       const actual = this.actualPositionSec();
-      const errorSec = actual - expected; // + means ahead
-      this._lastDriftSec = errorSec;
+      const rawErrorSec = actual - expected; // + means ahead
+
+      // Low-pass filter to smooth out jitter
+      this._lastDriftSec = this._lastDriftSec === 0 ? rawErrorSec : (this._lastDriftSec * 0.7 + rawErrorSec * 0.3);
+      const smoothError = this._lastDriftSec;
+
+      // Anti-windup for integral
+      if (Math.abs(smoothError) < 0.2) {
+        this._integralError += smoothError;
+      } else {
+        this._integralError = 0; // Reset if error is too large
+      }
+      this._integralError = clamp(this._integralError, -2.0, 2.0);
 
       const nominal = 1.0;
-      const maxNudge = 0.005; // ±0.5% for better perceived quality
+      const maxNudge = 0.008; // ±0.8%
 
       // If we're far off, do a small seek (less "warble", more immediate correction).
-      if (Math.abs(errorSec) > 0.18) {
+      if (Math.abs(smoothError) > 0.18) {
         const target = clamp(expected, 0, Math.max(0, (this.audio.duration || expected + 1) - 0.001));
         try {
           this.audio.currentTime = target;
         } catch {}
         this.audio.playbackRate = nominal;
+        this._integralError = 0;
         return;
       }
 
-      // Otherwise nudge rate gently.
+      // PI controller - tightened deadband for perfect sync
       let targetRate = nominal;
-      if (Math.abs(errorSec) > 0.05) {
-        const k = 0.14;
-        targetRate = clamp(nominal - k * errorSec, nominal - maxNudge, nominal + maxNudge);
+      if (Math.abs(smoothError) > 0.015) {
+        const kp = 0.20;
+        const ki = 0.010;
+        const correction = (kp * smoothError) + (ki * this._integralError);
+        targetRate = clamp(nominal - correction, nominal - maxNudge, nominal + maxNudge);
       }
       this.audio.playbackRate = targetRate;
     }, 900);
@@ -237,6 +258,7 @@ export class MediaEngine {
     if (this._driftTimer) clearInterval(this._driftTimer);
     this._driftTimer = null;
     this._lastDriftSec = 0;
+    this._integralError = 0;
     try {
       this.audio.playbackRate = 1.0;
     } catch {}

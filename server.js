@@ -105,6 +105,16 @@ app.post("/api/upload", upload.single("audio"), (req, res) => {
   const audioId = newId("audio_");
   const urlPath = `/api/audio/${encodeURIComponent(audioId)}`;
 
+  // Clean up previous audio file from disk
+  if (state.currentAudio && state.currentAudio.filename) {
+    const oldPath = path.join(UPLOADS_DIR, state.currentAudio.filename);
+    fs.unlink(oldPath, (err) => {
+      if (err && err.code !== 'ENOENT') {
+        console.error("Failed to delete old audio file:", err);
+      }
+    });
+  }
+
   state.currentAudio = {
     id: audioId,
     filename: req.file.filename,
@@ -405,6 +415,49 @@ wss.on("connection", (ws, req) => {
       });
       broadcastToClients({ type: "playback:state", serverTimeMs: Date.now(), playback: state.playback });
       broadcastToHost({ type: "playback:state", serverTimeMs: Date.now(), playback: state.playback });
+      return;
+    }
+
+    if (msg.type === "host:metronome" && role === "host") {
+      const active = Boolean(msg.active);
+      const atServerTimeMs = Number(msg.atServerTimeMs) || Date.now() + 1500;
+      const payload = { type: "playback:metronome", active, atServerTimeMs };
+      broadcastToClients(payload);
+      broadcastToHost(payload);
+      return;
+    }
+
+    if (msg.type === "host:resync" && role === "host") {
+      broadcastToClients({ type: "sync:force", serverTimeMs: Date.now() });
+      safeSend(ws, { type: "sync:force", serverTimeMs: Date.now() });
+      return;
+    }
+
+    if (msg.type === "host:adjust_delay" && role === "host") {
+      const targetDeviceId = String(msg.targetDeviceId || "");
+      const delayMs = Number(msg.delayMs || 0);
+
+      if (state.hostInfo && state.hostInfo.deviceId === targetDeviceId) {
+        if (state.hostSocket) safeSend(state.hostSocket, { type: "client:adjust_delay", delayMs });
+        return;
+      }
+
+      for (const [clientWs, info] of state.clients.entries()) {
+        if (info.deviceId === targetDeviceId) {
+          safeSend(clientWs, { type: "client:adjust_delay", delayMs });
+          break;
+        }
+      }
+      return;
+    }
+
+    if (msg.type === "host:channel_mode" && role === "host") {
+      const targetDeviceId = String(msg.targetDeviceId || "");
+      const channelMode = ["left", "center", "right"].includes(msg.channelMode) ? msg.channelMode : "center";
+      for (const [clientWs, info] of state.clients) {
+        if (info.deviceId === targetDeviceId) safeSend(clientWs, { type: "client:channel_mode", channelMode });
+      }
+      if (state.hostInfo?.deviceId === targetDeviceId) safeSend(state.hostSocket, { type: "client:channel_mode", channelMode });
       return;
     }
   });

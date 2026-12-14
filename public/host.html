@@ -6,88 +6,91 @@
     <title>SyncPlayer Host</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="host-page">
     <div class="wrap">
       <div class="topbar">
-        <div class="brand">SyncPlayer <span class="muted">Host</span></div>
+        <div class="brand">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-color);"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+          SyncPlayer <span class="muted">Host</span>
+        </div>
         <div class="pill mono" id="pillSession">Session: …</div>
+        <button id="btnShowJoin" class="primary">Show join QR</button>
       </div>
 
-      <div class="grid">
-        <div class="card">
-          <h2>Control center</h2>
+      <main class="host-layout">
+        <div class="card host-controls">
+          <h2>Control Center</h2>
           <div class="row">
             <button id="btnEnableAudio" class="primary">Enable Audio (host preview)</button>
             <span class="badge" id="wsBadge"><span class="dot warn" id="wsDot"></span><span id="wsText">Connecting…</span></span>
           </div>
 
-          <div class="row">
+          <div class="row" style="margin-top: 20px;">
             <input id="fileAudio" type="file" accept="audio/*" />
             <button id="btnUpload" class="primary">Upload</button>
             <span class="muted" id="uploadText"></span>
           </div>
 
-          <div class="row">
+          <div class="row" style="margin-top: 20px;">
             <button id="btnPlay" class="good" disabled>Play (scheduled)</button>
             <button id="btnPause" class="warn" disabled>Pause (scheduled)</button>
             <button id="btnRestart" class="bad" disabled>Restart (scheduled)</button>
             <button id="btnResync" disabled>Resync clients</button>
           </div>
+          <div class="row" style="margin-top: 10px;">
+            <button id="btnMetronome" class="primary" style="flex:1; background-color: var(--accent-color); color: #fff;">Start Sync Test (Metronome)</button>
+          </div>
 
-          <div class="row">
+          <div class="row" style="margin-top: 24px;">
             <div class="kvs" style="width: 100%">
-              <div class="k">Join URL</div>
-              <div class="mono" id="joinUrl">…</div>
-
               <div class="k">Audio</div>
-              <div class="mono" id="audioInfo">None</div>
+              <div class="v mono" id="audioInfo">None</div>
 
               <div class="k">Schedule lead time</div>
-              <div class="mono" id="leadTime">3000 ms</div>
+              <div class="v mono" id="leadTime">3000 ms</div>
             </div>
           </div>
 
-          <div class="statusline" id="hostNote">
+          <div class="statusline" id="hostNote" style="margin-top: 20px;">
             Playback commands are timestamp-based. Clients will start/stop at the same <span class="mono">server time</span>.
           </div>
         </div>
 
-        <div class="card">
-          <h2>Join</h2>
-          <div class="row" style="align-items: flex-start;">
-            <img class="qr" id="qrImg" alt="QR Code" />
-            <div style="flex: 1">
-              <div class="muted">Scan this QR on phones/laptops on the same Wi‑Fi.</div>
-              <div class="row" style="margin-top: 10px;">
-                <button id="btnCopy" class="primary">Copy join link</button>
-              </div>
-              <div class="statusline muted">Tip: if clients can’t connect, make sure Windows Firewall allows inbound TCP on port <span class="mono">3000</span>.</div>
-            </div>
-          </div>
+      <div class="card host-devices">
+        <h2>Connected Devices</h2>
+        <div class="devices-scroll">
+          <table class="devices">
+            <thead>
+              <tr>
+                <th>Device</th>
+                <th>Offset (ms)</th>
+                <th>RTT (ms)</th>
+                <th>Jitter (ms)</th>
+                <th>Delay (+/-)</th>
+                <th>State</th>
+                <th>Position (s)</th>
+                <th>Drift (s)</th>
+                <th>Channel</th>
+                <th>Last update</th>
+              </tr>
+            </thead>
+            <tbody id="devicesBody">
+              <tr><td colspan="8" class="muted" style="text-align: center; padding: 24px;">No clients connected yet.</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
-
-      <div class="card" style="margin-top: 14px;">
-        <h2>Connected devices</h2>
-        <table class="devices">
-          <thead>
-            <tr>
-              <th>Device</th>
-              <th>Offset (ms)</th>
-              <th>RTT (ms)</th>
-              <th>Jitter (ms)</th>
-              <th>State</th>
-              <th>Position (s)</th>
-              <th>Drift (s)</th>
-              <th>Last update</th>
-            </tr>
-          </thead>
-          <tbody id="devicesBody">
-            <tr><td colspan="8" class="muted">No clients connected yet.</td></tr>
-          </tbody>
-        </table>
-      </div>
+      </main>
     </div>
+
+    <dialog id="joinDialog" class="join-dialog">
+      <form method="dialog" class="dialog-close"><button aria-label="Close join dialog">×</button></form>
+      <h2>Join this session</h2>
+      <p class="muted">Scan on a device connected to the same Wi-Fi.</p>
+      <img class="qr" id="qrImg" alt="QR code for joining this session" />
+      <div class="join-url mono" id="joinUrl">…</div>
+      <button id="btnCopy" class="primary">Copy join link</button>
+    </dialog>
 
     <script type="module" src="/host.js"></script>
   </body>
